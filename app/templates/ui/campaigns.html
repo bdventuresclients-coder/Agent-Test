@@ -1,0 +1,95 @@
+{% extends "ui/base.html" %}
+{% block title %}Campaigns – LeadFlow{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h4 class="fw-bold mb-0">Campaigns</h4>
+  <button class="btn btn-dark btn-sm" data-bs-toggle="modal" data-bs-target="#createModal">
+    <i class="bi bi-plus"></i> New Campaign
+  </button>
+</div>
+
+<div id="campaigns-list" class="row g-3"></div>
+
+<!-- Create Campaign Modal -->
+<div class="modal fade" id="createModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">New Campaign</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="mb-3"><label class="form-label fw-semibold">Campaign Name *</label>
+          <input id="c-name" class="form-control" placeholder="Q1 SaaS Outreach" /></div>
+        <div class="mb-3"><label class="form-label fw-semibold">From Name</label>
+          <input id="c-from" class="form-control" placeholder="John from Acme" /></div>
+        <div class="mb-3"><label class="form-label fw-semibold">Reply-To Email</label>
+          <input id="c-replyto" class="form-control" placeholder="john@acme.com" /></div>
+        <div class="mb-3"><label class="form-label fw-semibold">Calendly Link</label>
+          <input id="c-calendly" class="form-control" placeholder="https://calendly.com/you/15min" /></div>
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" id="c-ai" />
+          <label class="form-check-label" for="c-ai">AI Personalization (rewrites opening line per lead)</label>
+        </div>
+        <div id="c-result" class="alert d-none"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-dark" id="btn-create-campaign">Create</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const statusBadge = s => ({'draft':'secondary','active':'success','paused':'warning','completed':'dark'})[s]||'secondary';
+async function loadCampaigns() {
+  const r = await fetch('/api/v1/campaigns'); const campaigns = await r.json();
+  const el = document.getElementById('campaigns-list');
+  if (!campaigns.length) { el.innerHTML = '<div class="col-12 text-muted text-center py-5">No campaigns yet. Create your first one!</div>'; return; }
+  el.innerHTML = campaigns.map(c => `
+    <div class="col-md-4">
+      <div class="card stat-card p-3">
+        <div class="d-flex justify-content-between align-items-start mb-2">
+          <h6 class="fw-semibold mb-0">${c.name}</h6>
+          <span class="badge bg-${statusBadge(c.status)}">${c.status}</span>
+        </div>
+        <div class="text-muted small mb-3">${c.from_name || '—'}</div>
+        <div class="d-flex gap-2">
+          <a href="/campaigns/${c.id}" class="btn btn-sm btn-outline-primary flex-fill"><i class="bi bi-pencil"></i> Manage</a>
+          ${c.status === 'active'
+            ? `<button onclick="pauseCampaign('${c.id}')" class="btn btn-sm btn-outline-warning"><i class="bi bi-pause"></i></button>`
+            : `<button onclick="launchCampaign('${c.id}')" class="btn btn-sm btn-outline-success"><i class="bi bi-play"></i></button>`}
+          <button onclick="deleteCampaign('${c.id}')" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+        </div>
+      </div>
+    </div>`).join('');
+}
+async function launchCampaign(id) {
+  const r = await fetch(`/api/v1/campaigns/${id}/launch`, {method:'POST'});
+  const d = await r.json();
+  alert(r.ok ? `Campaign launched! ${d.enrolled} leads enrolled.` : (d.detail||'Error'));
+  loadCampaigns();
+}
+async function pauseCampaign(id) {
+  await fetch(`/api/v1/campaigns/${id}/pause`, {method:'POST'}); loadCampaigns();
+}
+async function deleteCampaign(id) {
+  if (!confirm('Delete this campaign?')) return;
+  await fetch(`/api/v1/campaigns/${id}`, {method:'DELETE'}); loadCampaigns();
+}
+document.getElementById('btn-create-campaign').onclick = async () => {
+  const body = {
+    name: document.getElementById('c-name').value.trim(),
+    from_name: document.getElementById('c-from').value.trim()||null,
+    reply_to: document.getElementById('c-replyto').value.trim()||null,
+    calendly_link: document.getElementById('c-calendly').value.trim()||null,
+    ai_personalization: document.getElementById('c-ai').checked,
+  };
+  if (!body.name) return alert('Name required');
+  const r = await fetch('/api/v1/campaigns', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d = await r.json();
+  if (r.ok) { bootstrap.Modal.getInstance(document.getElementById('createModal')).hide(); loadCampaigns(); }
+  else { const el=document.getElementById('c-result'); el.className='alert alert-danger'; el.textContent=d.detail||'Error'; el.classList.remove('d-none'); }
+};
+loadCampaigns();
+</script>
+{% endblock %}

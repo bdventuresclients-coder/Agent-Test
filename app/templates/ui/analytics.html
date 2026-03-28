@@ -1,0 +1,78 @@
+{% extends "ui/base.html" %}
+{% block title %}Analytics – LeadFlow{% endblock %}
+{% block content %}
+<h4 class="fw-bold mb-4">Analytics</h4>
+
+<div class="row g-3 mb-4" id="global-stats">
+  <div class="col-md-2 col-6"><div class="card stat-card p-3 text-center"><div class="fs-2 fw-bold text-primary" id="g-sent">—</div><div class="text-muted small">Total Sent</div></div></div>
+  <div class="col-md-2 col-6"><div class="card stat-card p-3 text-center"><div class="fs-2 fw-bold text-success" id="g-open">—</div><div class="text-muted small">Open Rate</div></div></div>
+</div>
+
+<div class="card stat-card p-3">
+  <h6 class="fw-semibold mb-3">Campaign Stats</h6>
+  <div class="mb-3">
+    <select id="campaign-select" class="form-select form-select-sm" style="max-width:300px">
+      <option value="">— select a campaign —</option>
+    </select>
+  </div>
+  <div id="campaign-stats" class="text-muted small">Select a campaign above.</div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function loadDashboard() {
+  const r = await fetch('/api/v1/analytics/dashboard'); const d = await r.json();
+  document.getElementById('g-open').textContent = d.open_rate_all_time + '%';
+}
+async function loadCampaigns() {
+  const r = await fetch('/api/v1/campaigns'); const cs = await r.json();
+  const sel = document.getElementById('campaign-select');
+  cs.forEach(c => { const o = document.createElement('option'); o.value=c.id; o.textContent=c.name; sel.appendChild(o); });
+}
+document.getElementById('campaign-select').onchange = async e => {
+  if (!e.target.value) return;
+  const r = await fetch(`/api/v1/analytics/campaigns/${e.target.value}`); const d = await r.json();
+  document.getElementById('campaign-stats').innerHTML = `
+    <div class="row g-3">
+      ${[
+        ['Enrolled', d.total_enrolled, 'primary'],
+        ['Sent', d.total_sent, 'info'],
+        ['Opened', d.total_opened, 'success'],
+        ['Clicked', d.total_clicked, 'warning'],
+        ['Replied', d.total_replied, 'danger'],
+        ['Unsubscribed', d.total_unsubscribed, 'secondary'],
+      ].map(([label, val, color]) => `
+        <div class="col-md-2 col-4">
+          <div class="card p-2 text-center border-0 bg-light">
+            <div class="fs-4 fw-bold text-${color}">${val}</div>
+            <div class="text-muted small">${label}</div>
+          </div>
+        </div>`).join('')}
+    </div>
+    <div class="row g-3 mt-1">
+      <div class="col-md-4">
+        <div class="card p-2 border-0 bg-light">
+          <div class="fw-semibold">Open Rate</div>
+          <div class="progress my-1" style="height:8px"><div class="progress-bar bg-success" style="width:${d.open_rate}%"></div></div>
+          <div class="text-muted small">${d.open_rate}%</div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="card p-2 border-0 bg-light">
+          <div class="fw-semibold">Click Rate</div>
+          <div class="progress my-1" style="height:8px"><div class="progress-bar bg-warning" style="width:${d.click_rate}%"></div></div>
+          <div class="text-muted small">${d.click_rate}%</div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="card p-2 border-0 bg-light">
+          <div class="fw-semibold">Reply Rate</div>
+          <div class="progress my-1" style="height:8px"><div class="progress-bar bg-danger" style="width:${d.reply_rate}%"></div></div>
+          <div class="text-muted small">${d.reply_rate}%</div>
+        </div>
+      </div>
+    </div>`;
+};
+loadDashboard(); loadCampaigns();
+</script>
+{% endblock %}

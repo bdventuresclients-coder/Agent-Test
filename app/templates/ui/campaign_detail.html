@@ -1,0 +1,185 @@
+{% extends "ui/base.html" %}
+{% block title %}Campaign – LeadFlow{% endblock %}
+{% block content %}
+<div class="mb-3"><a href="/campaigns" class="text-muted small"><i class="bi bi-arrow-left"></i> Back to Campaigns</a></div>
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h4 class="fw-bold mb-0" id="c-title">Loading…</h4>
+  <div class="d-flex gap-2" id="c-actions"></div>
+</div>
+
+<div class="row g-3">
+  <!-- Sequence Steps -->
+  <div class="col-md-6">
+    <div class="card stat-card p-3">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="fw-semibold mb-0">Sequence Steps</h6>
+        <button class="btn btn-sm btn-outline-dark" data-bs-toggle="modal" data-bs-target="#stepModal">+ Add Step</button>
+      </div>
+      <div id="steps-list" class="text-muted small">Loading…</div>
+    </div>
+  </div>
+
+  <!-- Enroll Leads -->
+  <div class="col-md-6">
+    <div class="card stat-card p-3">
+      <h6 class="fw-semibold mb-3">Enroll Leads</h6>
+      <div class="mb-2"><input id="enroll-search" class="form-control form-control-sm" placeholder="Search leads to enroll…" /></div>
+      <div id="lead-checkboxes" style="max-height:220px;overflow-y:auto" class="small"></div>
+      <button class="btn btn-dark btn-sm mt-3 w-100" id="btn-enroll">Enroll Selected Leads</button>
+      <div id="enroll-result" class="alert d-none mt-2"></div>
+    </div>
+  </div>
+
+  <!-- Enrolled Leads Table -->
+  <div class="col-12">
+    <div class="card stat-card p-3">
+      <h6 class="fw-semibold mb-3">Enrolled Leads</h6>
+      <div class="table-responsive">
+        <table class="table table-sm table-hover mb-0">
+          <thead class="table-light"><tr><th>Lead</th><th>Step</th><th>Status</th><th>Next Send</th></tr></thead>
+          <tbody id="enrolled-tbody"><tr><td colspan="4" class="text-center text-muted py-3">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Add Step Modal -->
+<div class="modal fade" id="stepModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Add Sequence Step</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-2">
+          <label class="form-label fw-semibold small">Load from Template</label>
+          <select id="template-select" class="form-select form-select-sm">
+            <option value="">— choose a template —</option>
+          </select>
+        </div>
+        <hr />
+        <div class="row g-2 mb-2">
+          <div class="col-4"><label class="form-label fw-semibold small">Step #</label><input id="s-num" class="form-control form-control-sm" type="number" value="1" /></div>
+          <div class="col-4"><label class="form-label fw-semibold small">Day Offset</label><input id="s-offset" class="form-control form-control-sm" type="number" value="0" /></div>
+        </div>
+        <div class="mb-2"><label class="form-label fw-semibold small">Subject</label><input id="s-subject" class="form-control form-control-sm" placeholder="Quick question, {first_name}" /></div>
+        <div class="mb-2">
+          <label class="form-label fw-semibold small">Body (HTML) — use {first_name}, {company}, {sender_name}, {calendly_link}</label>
+          <textarea id="s-body" class="form-control form-control-sm" rows="8"></textarea>
+        </div>
+        <div id="step-result" class="alert d-none"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-dark" id="btn-add-step">Add Step</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const CID = '{{ campaign_id }}';
+async function loadCampaign() {
+  const r = await fetch(`/api/v1/campaigns/${CID}`); const c = await r.json();
+  document.getElementById('c-title').textContent = c.name;
+  const actEl = document.getElementById('c-actions');
+  if (c.status === 'active') {
+    actEl.innerHTML = `<span class="badge bg-success fs-6">Active</span><button onclick="pauseCampaign()" class="btn btn-warning btn-sm">Pause</button>`;
+  } else {
+    actEl.innerHTML = `<span class="badge bg-secondary fs-6">${c.status}</span><button onclick="launchCampaign()" class="btn btn-success btn-sm">Launch</button>`;
+  }
+}
+async function loadSteps() {
+  const r = await fetch(`/api/v1/sequences/${CID}`); const steps = await r.json();
+  const el = document.getElementById('steps-list');
+  if (!steps.length) { el.textContent = 'No steps yet.'; return; }
+  el.innerHTML = steps.map(s => `
+    <div class="d-flex align-items-center gap-2 py-2 border-bottom">
+      <span class="badge bg-dark">Step ${s.step_number}</span>
+      <span class="flex-fill text-truncate">${s.subject}</span>
+      <span class="text-muted">+${s.day_offset}d</span>
+      <button class="btn btn-sm btn-outline-danger" onclick="deleteStep('${s.id}')"><i class="bi bi-trash"></i></button>
+    </div>`).join('');
+}
+async function deleteStep(id) {
+  if (!confirm('Delete step?')) return;
+  await fetch(`/api/v1/sequences/steps/${id}`, {method:'DELETE'}); loadSteps();
+}
+async function loadLeads() {
+  const r = await fetch('/api/v1/leads?limit=200'); const leads = await r.json();
+  renderLeads(leads);
+}
+function renderLeads(leads) {
+  document.getElementById('lead-checkboxes').innerHTML = leads.map(l => `
+    <div class="form-check"><input class="form-check-input" type="checkbox" value="${l.id}" id="lc-${l.id}" />
+    <label class="form-check-label" for="lc-${l.id}">${l.first_name||''} ${l.last_name||''} &lt;${l.email}&gt; — ${l.company||''}</label></div>`).join('');
+}
+let enrollSearchTimer;
+document.getElementById('enroll-search').oninput = e => {
+  clearTimeout(enrollSearchTimer);
+  enrollSearchTimer = setTimeout(async () => {
+    const r = await fetch(`/api/v1/leads?search=${encodeURIComponent(e.target.value)}&limit=100`);
+    renderLeads(await r.json());
+  }, 300);
+};
+async function loadEnrolled() {
+  const r = await fetch(`/api/v1/campaigns/${CID}/leads`); const cls = await r.json();
+  const tbody = document.getElementById('enrolled-tbody');
+  if (!cls.length) { tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3">No leads enrolled.</td></tr>'; return; }
+  tbody.innerHTML = cls.map(cl => `<tr>
+    <td>${cl.lead_id}</td>
+    <td>${cl.current_step}</td>
+    <td><span class="badge bg-secondary">${cl.status}</span></td>
+    <td>${cl.next_send_at ? new Date(cl.next_send_at).toLocaleString() : '—'}</td>
+  </tr>`).join('');
+}
+async function loadTemplates() {
+  const r = await fetch('/api/v1/templates'); const ts = await r.json();
+  const sel = document.getElementById('template-select');
+  ts.forEach(t => { const o = document.createElement('option'); o.value=t.id; o.textContent=t.name; sel.appendChild(o); });
+}
+document.getElementById('template-select').onchange = async e => {
+  if (!e.target.value) return;
+  const r = await fetch(`/api/v1/templates/${e.target.value}`); const t = await r.json();
+  document.getElementById('s-subject').value = t.subject;
+  document.getElementById('s-body').value = t.body_html;
+};
+document.getElementById('btn-enroll').onclick = async () => {
+  const ids = [...document.querySelectorAll('.lead-cb:checked, #lead-checkboxes input:checked')].map(cb => cb.value);
+  if (!ids.length) return alert('Select at least one lead.');
+  const r = await fetch(`/api/v1/campaigns/${CID}/enroll`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lead_ids:ids})});
+  const d = await r.json();
+  const el = document.getElementById('enroll-result');
+  el.className = r.ok ? 'alert alert-success' : 'alert alert-danger';
+  el.textContent = r.ok ? `✓ Enrolled ${d.enrolled}, skipped ${d.skipped}` : (d.detail||'Error');
+  el.classList.remove('d-none');
+  if (r.ok) loadEnrolled();
+};
+document.getElementById('btn-add-step').onclick = async () => {
+  const body = {
+    step_number: parseInt(document.getElementById('s-num').value),
+    day_offset: parseInt(document.getElementById('s-offset').value)||0,
+    subject: document.getElementById('s-subject').value.trim(),
+    body_html: document.getElementById('s-body').value.trim(),
+  };
+  if (!body.subject || !body.body_html) return alert('Subject and body required.');
+  const r = await fetch(`/api/v1/sequences/${CID}/steps`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d = await r.json();
+  if (r.ok) { bootstrap.Modal.getInstance(document.getElementById('stepModal')).hide(); loadSteps(); }
+  else { const el=document.getElementById('step-result'); el.className='alert alert-danger'; el.textContent=d.detail||'Error'; el.classList.remove('d-none'); }
+};
+async function launchCampaign() {
+  const r = await fetch(`/api/v1/campaigns/${CID}/launch`, {method:'POST'});
+  const d = await r.json();
+  alert(r.ok ? `Launched! ${d.enrolled} leads enrolled.` : (d.detail||'Error'));
+  loadCampaign();
+}
+async function pauseCampaign() {
+  await fetch(`/api/v1/campaigns/${CID}/pause`, {method:'POST'}); loadCampaign();
+}
+loadCampaign(); loadSteps(); loadLeads(); loadEnrolled(); loadTemplates();
+</script>
+{% endblock %}

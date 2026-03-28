@@ -1,0 +1,107 @@
+{% extends "ui/base.html" %}
+{% block title %}Email Accounts – LeadFlow{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h4 class="fw-bold mb-0">Email Accounts</h4>
+  <div class="d-flex gap-2">
+    <a href="/api/v1/email-accounts/gmail/connect" class="btn btn-dark btn-sm">
+      <i class="bi bi-google"></i> Connect Gmail
+    </a>
+    <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#smtpModal">
+      <i class="bi bi-server"></i> Add SMTP
+    </button>
+  </div>
+</div>
+
+<div class="alert alert-info small mb-4">
+  <i class="bi bi-info-circle"></i> Each account is limited to <strong>40 emails/day</strong> for safe deliverability. Connect 3–5 accounts to send 120–200 emails/day.
+</div>
+
+<div id="accounts-list" class="row g-3"></div>
+
+<!-- SMTP Modal -->
+<div class="modal fade" id="smtpModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">Add SMTP Account</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="row g-2">
+          <div class="col-12"><input id="sm-label" class="form-control form-control-sm" placeholder="Label (e.g. Work Gmail)" /></div>
+          <div class="col-12"><input id="sm-email" class="form-control form-control-sm" placeholder="Email address *" /></div>
+          <div class="col-8"><input id="sm-host" class="form-control form-control-sm" placeholder="SMTP host (e.g. smtp.gmail.com)" /></div>
+          <div class="col-4"><input id="sm-port" class="form-control form-control-sm" placeholder="Port" value="587" type="number" /></div>
+          <div class="col-12"><input id="sm-user" class="form-control form-control-sm" placeholder="Username / email" /></div>
+          <div class="col-12"><input id="sm-pass" class="form-control form-control-sm" placeholder="Password / App Password" type="password" /></div>
+          <div class="col-8"><input id="sm-imap" class="form-control form-control-sm" placeholder="IMAP host (for reply polling)" /></div>
+          <div class="col-4"><input id="sm-imap-port" class="form-control form-control-sm" placeholder="993" value="993" type="number" /></div>
+          <div class="col-12"><label class="form-label small">Daily limit (max 40)</label>
+            <input id="sm-limit" class="form-control form-control-sm" type="number" value="40" min="1" max="40" /></div>
+        </div>
+        <div id="sm-result" class="alert d-none mt-2"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-dark" id="btn-add-smtp">Add Account</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function loadAccounts() {
+  const r = await fetch('/api/v1/email-accounts'); const accounts = await r.json();
+  const el = document.getElementById('accounts-list');
+  if (!accounts.length) { el.innerHTML = '<div class="col-12 text-muted text-center py-5">No accounts connected yet.</div>'; return; }
+  el.innerHTML = accounts.map(a => `
+    <div class="col-md-4">
+      <div class="card stat-card p-3">
+        <div class="d-flex align-items-center gap-2 mb-2">
+          <i class="bi bi-${a.provider==='gmail'?'google':'server'} fs-4"></i>
+          <div>
+            <div class="fw-semibold small">${a.email_address}</div>
+            <div class="text-muted small">${a.label||a.provider.toUpperCase()}</div>
+          </div>
+          <span class="ms-auto badge ${a.active?'bg-success':'bg-secondary'}">${a.active?'Active':'Inactive'}</span>
+        </div>
+        <div class="progress mb-2" style="height:6px">
+          <div class="progress-bar ${a.sent_today >= a.daily_limit ? 'bg-danger' : 'bg-success'}" style="width:${Math.min(100, a.sent_today/a.daily_limit*100)}%"></div>
+        </div>
+        <div class="d-flex justify-content-between text-muted small mb-3">
+          <span>${a.sent_today} / ${a.daily_limit} today</span>
+          <span>${a.provider}</span>
+        </div>
+        <button onclick="deleteAccount('${a.id}')" class="btn btn-sm btn-outline-danger w-100"><i class="bi bi-trash"></i> Remove</button>
+      </div>
+    </div>`).join('');
+}
+async function deleteAccount(id) {
+  if (!confirm('Remove this account?')) return;
+  await fetch(`/api/v1/email-accounts/${id}`, {method:'DELETE'}); loadAccounts();
+}
+document.getElementById('btn-add-smtp').onclick = async () => {
+  const body = {
+    label: document.getElementById('sm-label').value.trim()||null,
+    email_address: document.getElementById('sm-email').value.trim(),
+    smtp_host: document.getElementById('sm-host').value.trim(),
+    smtp_port: parseInt(document.getElementById('sm-port').value)||587,
+    smtp_username: document.getElementById('sm-user').value.trim(),
+    smtp_password: document.getElementById('sm-pass').value,
+    imap_host: document.getElementById('sm-imap').value.trim()||null,
+    imap_port: parseInt(document.getElementById('sm-imap-port').value)||993,
+    daily_limit: Math.min(40, parseInt(document.getElementById('sm-limit').value)||40),
+  };
+  const r = await fetch('/api/v1/email-accounts/smtp', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d = await r.json();
+  const el = document.getElementById('sm-result');
+  el.className = r.ok ? 'alert alert-success' : 'alert alert-danger';
+  el.textContent = r.ok ? '✓ Account connected' : (d.detail||'Error');
+  el.classList.remove('d-none');
+  if (r.ok) { bootstrap.Modal.getInstance(document.getElementById('smtpModal')).hide(); loadAccounts(); }
+};
+// Handle ?connected= param from OAuth callback
+const params = new URLSearchParams(window.location.search);
+if (params.get('connected')) { setTimeout(() => alert('✓ Gmail connected: ' + params.get('connected')), 300); }
+loadAccounts();
+</script>
+{% endblock %}

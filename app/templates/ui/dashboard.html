@@ -1,0 +1,71 @@
+{% extends "ui/base.html" %}
+{% block title %}Dashboard – LeadFlow{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h4 class="fw-bold mb-0">Dashboard</h4>
+  <span class="text-muted small">Today: <span id="today-date"></span></span>
+</div>
+
+<div class="row g-3 mb-4" id="stats-row">
+  <div class="col-md-2 col-6"><div class="card stat-card p-3 text-center"><div class="fs-2 fw-bold text-primary" id="s-leads">—</div><div class="text-muted small">Total Leads</div></div></div>
+  <div class="col-md-2 col-6"><div class="card stat-card p-3 text-center"><div class="fs-2 fw-bold text-success" id="s-campaigns">—</div><div class="text-muted small">Campaigns</div></div></div>
+  <div class="col-md-2 col-6"><div class="card stat-card p-3 text-center"><div class="fs-2 fw-bold text-warning" id="s-active">—</div><div class="text-muted small">Active</div></div></div>
+  <div class="col-md-2 col-6"><div class="card stat-card p-3 text-center"><div class="fs-2 fw-bold text-info" id="s-sent">—</div><div class="text-muted small">Sent Today</div></div></div>
+  <div class="col-md-2 col-6"><div class="card stat-card p-3 text-center"><div class="fs-2 fw-bold text-danger" id="s-replies">—</div><div class="text-muted small">Pending Replies</div></div></div>
+  <div class="col-md-2 col-6"><div class="card stat-card p-3 text-center"><div class="fs-2 fw-bold text-secondary" id="s-openrate">—</div><div class="text-muted small">Open Rate</div></div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-md-6">
+    <div class="card stat-card p-3">
+      <h6 class="fw-semibold mb-3">Quick Actions</h6>
+      <div class="d-grid gap-2">
+        <a href="/leads" class="btn btn-outline-primary"><i class="bi bi-people me-2"></i>Import Leads from Apollo</a>
+        <a href="/campaigns" class="btn btn-outline-success"><i class="bi bi-send me-2"></i>Create Campaign</a>
+        <a href="/email-accounts" class="btn btn-outline-secondary"><i class="bi bi-envelope-at me-2"></i>Connect Email Account</a>
+        <a href="/replies" class="btn btn-outline-danger"><i class="bi bi-inbox me-2"></i>Review Pending Replies</a>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="card stat-card p-3">
+      <h6 class="fw-semibold mb-3">Recent Activity</h6>
+      <div id="recent-activity" class="text-muted small">Loading...</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById('today-date').textContent = new Date().toLocaleDateString();
+async function loadStats() {
+  try {
+    const r = await fetch('/api/v1/analytics/dashboard');
+    const d = await r.json();
+    document.getElementById('s-leads').textContent = d.total_leads;
+    document.getElementById('s-campaigns').textContent = d.total_campaigns;
+    document.getElementById('s-active').textContent = d.active_campaigns;
+    document.getElementById('s-sent').textContent = d.emails_sent_today;
+    document.getElementById('s-replies').textContent = d.pending_replies;
+    document.getElementById('s-openrate').textContent = d.open_rate_all_time + '%';
+  } catch(e) { console.error(e); }
+}
+async function loadActivity() {
+  try {
+    const r = await fetch('/api/v1/replies?limit=5');
+    const replies = await r.json();
+    const el = document.getElementById('recent-activity');
+    if (!replies.length) { el.textContent = 'No recent replies.'; return; }
+    el.innerHTML = replies.map(r => `
+      <div class="d-flex align-items-center gap-2 py-1 border-bottom">
+        <span class="badge badge-${r.intent || 'other'}">${r.intent || 'other'}</span>
+        <span class="text-truncate">${r.from_email || '—'}</span>
+        <span class="ms-auto text-muted">${new Date(r.received_at).toLocaleDateString()}</span>
+      </div>
+    `).join('');
+  } catch(e) {}
+}
+loadStats();
+loadActivity();
+</script>
+{% endblock %}

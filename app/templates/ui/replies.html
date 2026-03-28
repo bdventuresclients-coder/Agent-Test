@@ -1,0 +1,113 @@
+{% extends "ui/base.html" %}
+{% block title %}Inbox – LeadFlow{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h4 class="fw-bold mb-0">Inbox <span class="badge bg-danger ms-2" id="pending-count"></span></h4>
+  <div class="btn-group btn-group-sm">
+    <button class="btn btn-outline-secondary active" onclick="filterReplies(null, this)">All</button>
+    <button class="btn btn-outline-secondary" onclick="filterReplies('pending_review', this)">Pending Review</button>
+    <button class="btn btn-outline-secondary" onclick="filterReplies('approved', this)">Approved</button>
+    <button class="btn btn-outline-secondary" onclick="filterReplies('sent', this)">Sent</button>
+    <button class="btn btn-outline-secondary" onclick="filterReplies('rejected', this)">Rejected</button>
+  </div>
+</div>
+
+<div id="replies-list"></div>
+
+<!-- Reply Detail Modal -->
+<div class="modal fade" id="replyModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title mb-0" id="r-subject">—</h5>
+          <small class="text-muted" id="r-from"></small>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="fw-semibold small">Intent</label>
+          <div id="r-intent-badge"></div>
+          <div class="text-muted small mt-1" id="r-summary"></div>
+        </div>
+        <div class="mb-3">
+          <label class="fw-semibold small">Their Message</label>
+          <div class="border rounded p-2 bg-light small" id="r-body" style="max-height:150px;overflow-y:auto;white-space:pre-wrap"></div>
+        </div>
+        <div class="mb-3">
+          <label class="fw-semibold small">AI Draft Reply</label>
+          <textarea id="r-draft" class="form-control form-control-sm" rows="6"></textarea>
+        </div>
+        <div id="r-action-result" class="alert d-none"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline-danger" id="btn-reject">Reject Draft</button>
+        <button class="btn btn-success" id="btn-approve">Send Reply</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let currentReplyId = null;
+let currentFilter = null;
+async function loadReplies(filter) {
+  currentFilter = filter;
+  const url = '/api/v1/replies?limit=50' + (filter ? `&status=${filter}` : '');
+  const r = await fetch(url); const replies = await r.json();
+  const pending = replies.filter(r => r.draft_status === 'pending_review').length;
+  document.getElementById('pending-count').textContent = pending || '';
+  const el = document.getElementById('replies-list');
+  if (!replies.length) { el.innerHTML = '<div class="text-muted text-center py-5">No replies found.</div>'; return; }
+  el.innerHTML = replies.map(r => `
+    <div class="card stat-card mb-2 p-3" style="cursor:pointer" onclick="openReply('${r.id}')">
+      <div class="d-flex align-items-center gap-3">
+        <span class="badge badge-${r.intent||'other'} flex-shrink-0">${r.intent||'other'}</span>
+        <div class="flex-fill">
+          <div class="fw-semibold small">${r.from_email||'Unknown'}</div>
+          <div class="text-muted small text-truncate">${r.subject||'No subject'}</div>
+        </div>
+        <div class="text-end flex-shrink-0">
+          <div class="small text-muted">${new Date(r.received_at).toLocaleDateString()}</div>
+          <span class="badge ${r.draft_status==='pending_review'?'bg-warning text-dark':r.draft_status==='sent'?'bg-success':'bg-secondary'}">${r.draft_status}</span>
+        </div>
+      </div>
+    </div>`).join('');
+}
+async function openReply(id) {
+  currentReplyId = id;
+  const r = await fetch(`/api/v1/replies/${id}`); const reply = await r.json();
+  document.getElementById('r-subject').textContent = reply.subject || 'No subject';
+  document.getElementById('r-from').textContent = reply.from_email || '';
+  document.getElementById('r-intent-badge').innerHTML = `<span class="badge badge-${reply.intent||'other'}">${reply.intent||'other'}</span>`;
+  document.getElementById('r-summary').textContent = reply.intent_summary || '';
+  document.getElementById('r-body').textContent = reply.raw_body || '';
+  document.getElementById('r-draft').value = reply.ai_draft || '';
+  document.getElementById('r-action-result').className = 'alert d-none';
+  document.getElementById('btn-approve').disabled = reply.draft_status === 'sent';
+  document.getElementById('btn-reject').disabled = ['sent','rejected'].includes(reply.draft_status);
+  new bootstrap.Modal(document.getElementById('replyModal')).show();
+}
+async function saveDraftAndAct(action) {
+  const draft = document.getElementById('r-draft').value.trim();
+  if (draft) await fetch(`/api/v1/replies/${currentReplyId}/draft`, {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({ai_draft:draft})});
+  const r = await fetch(`/api/v1/replies/${currentReplyId}/${action}`, {method:'POST'});
+  const d = await r.json();
+  const el = document.getElementById('r-action-result');
+  el.className = r.ok ? 'alert alert-success' : 'alert alert-danger';
+  el.textContent = r.ok ? (action==='approve' ? '✓ Reply sent!' : '✓ Draft rejected') : (d.detail||'Error');
+  el.classList.remove('d-none');
+  if (r.ok) { setTimeout(() => { bootstrap.Modal.getInstance(document.getElementById('replyModal')).hide(); loadReplies(currentFilter); }, 1000); }
+}
+document.getElementById('btn-approve').onclick = () => saveDraftAndAct('approve');
+document.getElementById('btn-reject').onclick = () => saveDraftAndAct('reject');
+function filterReplies(f, btn) {
+  document.querySelectorAll('.btn-group .btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  loadReplies(f);
+}
+loadReplies(null);
+</script>
+{% endblock %}
